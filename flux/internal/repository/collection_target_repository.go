@@ -102,6 +102,17 @@ func (r *CollectionTargetRepository) GetByID(
 	return &target, nil
 }
 
+func (r *CollectionTargetRepository) Save(
+	ctx context.Context,
+	target domain.CollectionTarget,
+) (domain.CollectionTarget, error) {
+	if target.ID == 0 {
+		return r.insertTarget(ctx, target)
+	}
+
+	return r.updateTarget(ctx, target)
+}
+
 func scanCollectionTarget(
 	scanner collectionTargetScanner,
 ) (domain.CollectionTarget, error) {
@@ -162,4 +173,99 @@ func (r *CollectionTargetRepository) queryTargets(
 	}
 
 	return targets, nil
+}
+
+func (r *CollectionTargetRepository) insertTarget(
+	ctx context.Context,
+	target domain.CollectionTarget,
+) (domain.CollectionTarget, error) {
+	const query = `
+		INSERT INTO collection_targets (
+			exchange,
+			symbol,
+			timeframe,
+			enabled
+		)
+		VALUES ($1, $2, $3, $4)
+		RETURNING
+			collection_target_id,
+			exchange,
+			symbol,
+			timeframe,
+			enabled,
+			created_at,
+			updated_at
+	`
+
+	row := r.pool.QueryRow(
+		ctx,
+		query,
+		target.Exchange,
+		target.Symbol,
+		target.Timeframe,
+		target.Enabled,
+	)
+
+	persistedTarget, err := scanCollectionTarget(row)
+
+	if err != nil {
+		return domain.CollectionTarget{},
+			translatePersistenceError(
+				fmt.Errorf(
+					"failed to insert collection target: %w",
+					err,
+				),
+			)
+	}
+
+	return persistedTarget, nil
+}
+
+func (r *CollectionTargetRepository) updateTarget(
+	ctx context.Context,
+	target domain.CollectionTarget,
+) (domain.CollectionTarget, error) {
+	const query = `
+		UPDATE collection_targets
+		SET
+			exchange = $1,
+			symbol = $2,
+			timeframe = $3,
+			enabled = $4,
+			updated_at = NOW()
+		WHERE collection_target_id = $5
+		RETURNING
+			collection_target_id,
+			exchange,
+			symbol,
+			timeframe,
+			enabled,
+			created_at,
+			updated_at
+	`
+
+	row := r.pool.QueryRow(
+		ctx,
+		query,
+		target.Exchange,
+		target.Symbol,
+		target.Timeframe,
+		target.Enabled,
+		target.ID,
+	)
+
+	persistedTarget, err := scanCollectionTarget(row)
+
+	if err != nil {
+		return domain.CollectionTarget{},
+			translatePersistenceError(
+				fmt.Errorf(
+					"failed to update collection target %d: %w",
+					target.ID,
+					err,
+				),
+			)
+	}
+
+	return persistedTarget, nil
 }
