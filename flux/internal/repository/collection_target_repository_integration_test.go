@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 )
 
 func clearCollectionTargets(t *testing.T, pool *pgxpool.Pool) {
@@ -1358,5 +1359,532 @@ func TestCollectionTargetRepository_Save_DeadlineExceeded(
 				t.Errorf("expected an empty target, got %+v", saved)
 			}
 		})
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_Disable(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	clearCollectionTargets(t, pool)
+
+	t.Cleanup(func() {
+		clearCollectionTargets(t, pool)
+	})
+
+	created, err := repo.Save(ctx, domain.CollectionTarget{
+		Exchange:  "kraken",
+		Symbol:    "BTC/USD",
+		Timeframe: "15m",
+		Enabled:   true,
+	})
+
+	if err != nil {
+		t.Fatalf("failed to create target: %v", err)
+	}
+
+	// Set updated_at to an earlier timestamp.
+	previousUpdatedAt := created.UpdatedAt.Add(-time.Hour)
+
+	_, err = pool.Exec(
+		ctx,
+		`UPDATE collection_targets
+		 SET updated_at = $1
+		 WHERE collection_target_id = $2`,
+		previousUpdatedAt,
+		created.ID,
+	)
+
+	if err != nil {
+		t.Fatalf("failed to prepare target timestamp: %v", err)
+	}
+
+	// Act
+	err = repo.SetEnabled(ctx, created.ID, false)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	persisted, err := repo.GetByID(ctx, created.ID)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve target: %v", err)
+	}
+
+	if persisted == nil {
+		t.Fatal("target should still exist")
+	}
+
+	if persisted.Enabled {
+		t.Error("expected target to be disabled")
+	}
+
+	if persisted.ID != created.ID ||
+		persisted.Exchange != created.Exchange ||
+		persisted.Symbol != created.Symbol ||
+		persisted.Timeframe != created.Timeframe {
+		t.Error("target properties should remain unchanged")
+	}
+
+	if !persisted.CreatedAt.Equal(created.CreatedAt) {
+		t.Error("created_at should remain unchanged")
+	}
+
+	if !persisted.UpdatedAt.After(previousUpdatedAt) {
+		t.Error("updated_at should be updated")
+	}
+
+	if persisted.UpdatedAt.Location() != time.UTC {
+		t.Error("expected UTC updated_at")
+	}
+
+	enabledTargets, err := repo.GetEnabled(ctx)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve enabled targets: %v", err)
+	}
+
+	if len(enabledTargets) != 0 {
+		t.Errorf(
+			"expected 0 enabled targets, got %d",
+			len(enabledTargets),
+		)
+	}
+
+	allTargets, err := repo.GetAll(ctx)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve all targets: %v", err)
+	}
+
+	if len(allTargets) != 1 {
+		t.Errorf("expected 1 target, got %d", len(allTargets))
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_Enable(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	clearCollectionTargets(t, pool)
+
+	t.Cleanup(func() {
+		clearCollectionTargets(t, pool)
+	})
+
+	created, err := repo.Save(ctx, domain.CollectionTarget{
+		Exchange:  "kraken",
+		Symbol:    "ETH/USD",
+		Timeframe: "1h",
+		Enabled:   false,
+	})
+
+	if err != nil {
+		t.Fatalf("failed to create target: %v", err)
+	}
+
+	// Set updated_at to an earlier timestamp.
+	previousUpdatedAt := created.UpdatedAt.Add(-time.Hour)
+
+	_, err = pool.Exec(
+		ctx,
+		`UPDATE collection_targets
+		 SET updated_at = $1
+		 WHERE collection_target_id = $2`,
+		previousUpdatedAt,
+		created.ID,
+	)
+
+	if err != nil {
+		t.Fatalf("failed to prepare target timestamp: %v", err)
+	}
+
+	// Act
+	err = repo.SetEnabled(ctx, created.ID, true)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	persisted, err := repo.GetByID(ctx, created.ID)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve target: %v", err)
+	}
+
+	if persisted == nil {
+		t.Fatal("target should still exist")
+	}
+
+	if !persisted.Enabled {
+		t.Error("expected target to be enabled")
+	}
+
+	if persisted.ID != created.ID ||
+		persisted.Exchange != created.Exchange ||
+		persisted.Symbol != created.Symbol ||
+		persisted.Timeframe != created.Timeframe {
+		t.Error("target properties should remain unchanged")
+	}
+
+	if !persisted.CreatedAt.Equal(created.CreatedAt) {
+		t.Error("created_at should remain unchanged")
+	}
+
+	if !persisted.UpdatedAt.After(previousUpdatedAt) {
+		t.Error("updated_at should be updated")
+	}
+
+	if persisted.UpdatedAt.Location() != time.UTC {
+		t.Error("expected UTC updated_at")
+	}
+
+	enabledTargets, err := repo.GetEnabled(ctx)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve enabled targets: %v", err)
+	}
+
+	if len(enabledTargets) != 1 {
+		t.Fatalf(
+			"expected 1 enabled target, got %d",
+			len(enabledTargets),
+		)
+	}
+
+	if enabledTargets[0] != *persisted {
+		t.Error("unexpected enabled target")
+	}
+
+	allTargets, err := repo.GetAll(ctx)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve all targets: %v", err)
+	}
+
+	if len(allTargets) != 1 {
+		t.Errorf("expected 1 target, got %d", len(allTargets))
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_PreservesCandles(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+
+	targetRepo := NewCollectionTargetRepository(pool)
+	candleRepo := NewCandleRepository(pool)
+
+	clearCollectionTargets(t, pool)
+	clearCandles(t, pool)
+
+	t.Cleanup(func() {
+		clearCandles(t, pool)
+		clearCollectionTargets(t, pool)
+	})
+
+	target, err := targetRepo.Save(ctx, domain.CollectionTarget{
+		Exchange:  "kraken",
+		Symbol:    "BTC/USD",
+		Timeframe: "15m",
+		Enabled:   true,
+	})
+
+	if err != nil {
+		t.Fatalf("failed to create target: %v", err)
+	}
+
+	first := domain.Candle{
+		Exchange:  target.Exchange,
+		Symbol:    target.Symbol,
+		Timeframe: target.Timeframe,
+		Timestamp: time.Date(
+			2026, time.January, 1, 12, 0, 0, 0, time.UTC,
+		),
+		Open:   decimal.NewFromInt(100),
+		High:   decimal.NewFromInt(110),
+		Low:    decimal.NewFromInt(90),
+		Close:  decimal.NewFromInt(105),
+		Volume: decimal.NewFromInt(10),
+	}
+
+	second := first
+	second.Timestamp = first.Timestamp.Add(15 * time.Minute)
+
+	candles := []domain.Candle{first, second}
+
+	result, err := candleRepo.InsertBatch(ctx, candles)
+
+	if err != nil {
+		t.Fatalf("failed to insert candles: %v", err)
+	}
+
+	if result.InsertedCount != len(candles) {
+		t.Fatal("failed to prepare historical candles")
+	}
+
+	// Act and Assert
+	for _, enabled := range []bool{false, true} {
+		err := targetRepo.SetEnabled(ctx, target.ID, enabled)
+
+		if err != nil {
+			t.Fatalf("failed to set enabled status: %v", err)
+		}
+
+		persisted, err := targetRepo.GetByID(ctx, target.ID)
+
+		if err != nil {
+			t.Fatalf("failed to retrieve target: %v", err)
+		}
+
+		if persisted == nil {
+			t.Fatal("target should still exist")
+		}
+
+		if persisted.Enabled != enabled {
+			t.Errorf("expected enabled = %t", enabled)
+		}
+
+		var count int
+
+		err = pool.QueryRow(
+			ctx,
+			`SELECT COUNT(*)
+			 FROM candles
+			 WHERE exchange = $1
+			   AND symbol = $2
+			   AND timeframe = $3`,
+			target.Exchange,
+			target.Symbol,
+			target.Timeframe,
+		).Scan(&count)
+
+		if err != nil {
+			t.Fatalf("failed to count candles: %v", err)
+		}
+
+		if count != len(candles) {
+			t.Errorf(
+				"expected %d historical candles, got %d",
+				len(candles),
+				count,
+			)
+		}
+
+		last, err := candleRepo.GetLast(
+			ctx,
+			target.Exchange,
+			target.Symbol,
+			target.Timeframe,
+		)
+
+		if err != nil {
+			t.Fatalf("failed to retrieve last candle: %v", err)
+		}
+
+		if last == nil {
+			t.Fatal("last historical candle should still exist")
+		}
+
+		if !last.Timestamp.Equal(second.Timestamp) ||
+			!last.Open.Equal(second.Open) ||
+			!last.High.Equal(second.High) ||
+			!last.Low.Equal(second.Low) ||
+			!last.Close.Equal(second.Close) ||
+			!last.Volume.Equal(second.Volume) {
+			t.Error("last historical candle should remain unchanged")
+		}
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_NotFound(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	clearCollectionTargets(t, pool)
+
+	t.Cleanup(func() {
+		clearCollectionTargets(t, pool)
+	})
+
+	// Act
+	err := repo.SetEnabled(ctx, 999, false)
+
+	// Assert
+	if err == nil {
+		t.Fatal("expected a persistence error")
+	}
+
+	var permanentError *domain.PersistencePermanentError
+
+	if !errors.As(err, &permanentError) {
+		t.Fatalf(
+			"expected PersistencePermanentError, got %T",
+			err,
+		)
+	}
+
+	targets, err := repo.GetAll(ctx)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve targets: %v", err)
+	}
+
+	if len(targets) != 0 {
+		t.Errorf("expected 0 targets, got %d", len(targets))
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_DatabaseError(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	pool.Close()
+
+	// Act
+	err := repo.SetEnabled(ctx, 1, false)
+
+	// Assert
+	if err == nil {
+		t.Fatal("expected a persistence error")
+	}
+
+	var permanentError *domain.PersistencePermanentError
+
+	if !errors.As(err, &permanentError) {
+		t.Fatalf(
+			"expected PersistencePermanentError, got %T",
+			err,
+		)
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_DeadlineExceeded(
+	t *testing.T,
+) {
+	// Arrange
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	ctx, cancel := context.WithDeadline(
+		context.Background(),
+		time.Now().Add(-time.Second),
+	)
+	defer cancel()
+
+	// Act
+	err := repo.SetEnabled(ctx, 1, false)
+
+	// Assert
+	if err == nil {
+		t.Fatal("expected a persistence error")
+	}
+
+	var temporaryError *domain.PersistenceTemporaryError
+
+	if !errors.As(err, &temporaryError) {
+		t.Fatalf(
+			"expected PersistenceTemporaryError, got %T",
+			err,
+		)
+	}
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Error("original deadline error was not preserved")
+	}
+}
+
+func TestCollectionTargetRepository_SetEnabled_UnchangedStatus(
+	t *testing.T,
+) {
+	// Arrange
+	ctx := context.Background()
+	pool := setupTestPool(t)
+	repo := NewCollectionTargetRepository(pool)
+
+	clearCollectionTargets(t, pool)
+
+	t.Cleanup(func() {
+		clearCollectionTargets(t, pool)
+	})
+
+	created, err := repo.Save(ctx, domain.CollectionTarget{
+		Exchange:  "kraken",
+		Symbol:    "BTC/USD",
+		Timeframe: "15m",
+		Enabled:   true,
+	})
+
+	if err != nil {
+		t.Fatalf("failed to create target: %v", err)
+	}
+
+	previousUpdatedAt := created.UpdatedAt.Add(-time.Hour)
+
+	_, err = pool.Exec(
+		ctx,
+		`UPDATE collection_targets
+		 SET updated_at = $1
+		 WHERE collection_target_id = $2`,
+		previousUpdatedAt,
+		created.ID,
+	)
+
+	if err != nil {
+		t.Fatalf("failed to prepare target timestamp: %v", err)
+	}
+
+	// Act
+	err = repo.SetEnabled(ctx, created.ID, true)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	persisted, err := repo.GetByID(ctx, created.ID)
+
+	if err != nil {
+		t.Fatalf("failed to retrieve target: %v", err)
+	}
+
+	if persisted == nil {
+		t.Fatal("target should still exist")
+	}
+
+	if !persisted.Enabled {
+		t.Error("expected target to remain enabled")
+	}
+
+	if !persisted.UpdatedAt.After(previousUpdatedAt) {
+		t.Error("updated_at should be updated")
+	}
+
+	expected := created
+	expected.UpdatedAt = persisted.UpdatedAt
+
+	if *persisted != expected {
+		t.Error("other target properties should remain unchanged")
 	}
 }

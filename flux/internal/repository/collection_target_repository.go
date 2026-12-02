@@ -113,6 +113,49 @@ func (r *CollectionTargetRepository) Save(
 	return r.updateTarget(ctx, target)
 }
 
+func (r *CollectionTargetRepository) SetEnabled(
+	ctx context.Context,
+	id int64,
+	enabled bool,
+) error {
+	const query = `
+		UPDATE collection_targets
+		SET
+			enabled = $1,
+			updated_at = NOW()
+		WHERE collection_target_id = $2
+	`
+
+	tag, err := r.pool.Exec(
+		ctx,
+		query,
+		enabled,
+		id,
+	)
+
+	if err != nil {
+		return translatePersistenceError(
+			fmt.Errorf(
+				"failed to set enabled status for collection target %d: %w",
+				id,
+				err,
+			),
+		)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return translatePersistenceError(
+			fmt.Errorf(
+				"collection target %d not found: %w",
+				id,
+				pgx.ErrNoRows,
+			),
+		)
+	}
+
+	return nil
+}
+
 func scanCollectionTarget(
 	scanner collectionTargetScanner,
 ) (domain.CollectionTarget, error) {
