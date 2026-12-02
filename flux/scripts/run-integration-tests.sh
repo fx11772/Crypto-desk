@@ -22,5 +22,8 @@ echo "Starting PostgreSQL test database..."
 echo "Applying database migrations..."
 "${COMPOSE[@]}" run --rm flux-migrate-test up
 
+echo "Verifying migrations can be executed again..."
+"${COMPOSE[@]}" run --rm flux-migrate-test up
+
 echo "Running integration tests..."
 "${COMPOSE[@]}" run --rm flux-tests
