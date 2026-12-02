@@ -1107,6 +1107,24 @@ func TestCollectionTargetRepository_Save_CreateDuplicate(
 		t.Fatal("expected a duplicate error")
 	}
 
+	var duplicateError *domain.DuplicateCollectionTargetError
+
+	if !errors.As(err, &duplicateError) {
+		t.Fatalf(
+			"expected DuplicateCollectionTargetError, got %T",
+			err,
+		)
+	}
+
+	if duplicateError.Exchange != duplicate.Exchange ||
+		duplicateError.Symbol != duplicate.Symbol ||
+		duplicateError.Timeframe != duplicate.Timeframe {
+		t.Errorf(
+			"unexpected duplicate error: %+v",
+			duplicateError,
+		)
+	}
+
 	var permanentError *domain.PersistencePermanentError
 
 	if !errors.As(err, &permanentError) {
@@ -1120,6 +1138,13 @@ func TestCollectionTargetRepository_Save_CreateDuplicate(
 
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
 		t.Fatalf("expected unique violation, got %v", err)
+	}
+
+	if pgErr.ConstraintName != "collection_targets_unique" {
+		t.Errorf(
+			"unexpected constraint: %s",
+			pgErr.ConstraintName,
+		)
 	}
 
 	if saved != (domain.CollectionTarget{}) {
@@ -1189,6 +1214,24 @@ func TestCollectionTargetRepository_Save_UpdateDuplicate(
 		t.Fatal("expected a duplicate error")
 	}
 
+	var duplicateError *domain.DuplicateCollectionTargetError
+
+	if !errors.As(err, &duplicateError) {
+		t.Fatalf(
+			"expected DuplicateCollectionTargetError, got %T",
+			err,
+		)
+	}
+
+	if duplicateError.Exchange != modified.Exchange ||
+		duplicateError.Symbol != modified.Symbol ||
+		duplicateError.Timeframe != modified.Timeframe {
+		t.Errorf(
+			"unexpected duplicate error: %+v",
+			duplicateError,
+		)
+	}
+
 	var permanentError *domain.PersistencePermanentError
 
 	if !errors.As(err, &permanentError) {
@@ -1202,6 +1245,13 @@ func TestCollectionTargetRepository_Save_UpdateDuplicate(
 
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
 		t.Fatalf("expected unique violation, got %v", err)
+	}
+
+	if pgErr.ConstraintName != "collection_targets_unique" {
+		t.Errorf(
+			"unexpected constraint: %s",
+			pgErr.ConstraintName,
+		)
 	}
 
 	if saved != (domain.CollectionTarget{}) {

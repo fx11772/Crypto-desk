@@ -8,6 +8,7 @@ import (
 	"flux/internal/domain"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -253,11 +254,12 @@ func (r *CollectionTargetRepository) insertTarget(
 
 	if err != nil {
 		return domain.CollectionTarget{},
-			translatePersistenceError(
+			translateCollectionTargetError(
 				fmt.Errorf(
 					"failed to insert collection target: %w",
 					err,
 				),
+				target,
 			)
 	}
 
@@ -301,14 +303,41 @@ func (r *CollectionTargetRepository) updateTarget(
 
 	if err != nil {
 		return domain.CollectionTarget{},
-			translatePersistenceError(
+			translateCollectionTargetError(
 				fmt.Errorf(
 					"failed to update collection target %d: %w",
 					target.ID,
 					err,
 				),
+				target,
 			)
 	}
 
 	return persistedTarget, nil
+}
+
+func translateCollectionTargetError(
+	err error,
+	target domain.CollectionTarget,
+) error {
+	if err == nil {
+		return nil
+	}
+
+	translatedErr := translatePersistenceError(err)
+
+	var pgErr *pgconn.PgError
+
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "collection_targets_unique" {
+		return &domain.DuplicateCollectionTargetError{
+			Exchange:  target.Exchange,
+			Symbol:    target.Symbol,
+			Timeframe: target.Timeframe,
+			Err:       translatedErr,
+		}
+	}
+
+	return translatedErr
 }
