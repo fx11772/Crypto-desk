@@ -14,7 +14,7 @@ import (
 type Candle struct {
 	Exchange  string
 	Symbol    string
-	Timeframe string
+	Timeframe Timeframe
 	Timestamp time.Time
 	Open      decimal.Decimal
 	High      decimal.Decimal

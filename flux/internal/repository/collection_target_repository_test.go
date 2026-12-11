@@ -90,7 +90,7 @@ func TestTranslateCollectionTargetError_Duplicate(t *testing.T) {
 	for _, value := range []string{
 		target.Exchange,
 		target.Symbol,
-		target.Timeframe,
+		string(target.Timeframe),
 	} {
 		if !strings.Contains(err.Error(), value) {
 			t.Errorf("error message should contain %q", value)

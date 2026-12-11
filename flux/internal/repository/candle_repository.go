@@ -25,7 +25,7 @@ func (r *CandleRepository) GetLast(
 	ctx context.Context,
 	exchange string,
 	symbol string,
-	timeframe string,
+	timeframe domain.Timeframe,
 ) (*domain.Candle, error) {
 	const query = `
 		SELECT

@@ -7,7 +7,7 @@ import "fmt"
 type DuplicateCollectionTargetError struct {
 	Exchange  string
 	Symbol    string
-	Timeframe string
+	Timeframe Timeframe
 	Err       error
 }
 

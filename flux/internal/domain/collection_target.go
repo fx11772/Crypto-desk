@@ -12,7 +12,7 @@ type CollectionTarget struct {
 	ID        int64
 	Exchange  string
 	Symbol    string
-	Timeframe string
+	Timeframe Timeframe
 	Enabled   bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
